@@ -11,6 +11,18 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 n=0
 
+# check.sh parses the frontmatter with `npx yaml`; these fakes keep the tests offline. They
+# prove only check.sh's branches; the real parser was checked by hand.
+mkdir -p "$tmp/bin" "$tmp/bin-offline"
+cat >"$tmp/bin/npx" <<'SH'
+#!/usr/bin/env bash
+# Fails like the real parser on an unclosed flow sequence ("metadata: ["); else it parses.
+! grep -qE '^[a-z]+: \[$'
+SH
+printf '#!/usr/bin/env bash\necho "npm error network" >&2\nexit 1\n' >"$tmp/bin-offline/npx"
+chmod +x "$tmp/bin/npx" "$tmp/bin-offline/npx"
+npx_bin="$tmp/bin"
+
 make_good() { # make_good <dir>
   local d="$1" s="$1/.agents/skills/verify"
   mkdir -p "$s/scripts" "$s/features" "$d/.claude/skills"
@@ -67,7 +79,7 @@ expect() {
   make_good "$d"
   (cd "$d/.agents/skills/verify" && eval "$*") >/dev/null 2>&1
   local out got
-  out="$(bash "$check" "$d" 2>&1)"; got=$?
+  out="$(PATH="$npx_bin:$PATH" bash "$check" "$d" 2>&1)"; got=$?
   if [ "$got" -ne "$want" ]; then
     echo "not ok $name (exit $got, want $want)"; printf '%s\n' "$out" | grep '^not ok' | sed 's/^/    /'; fail=1; return
   fi
@@ -105,6 +117,11 @@ expect 1 "absolute .claude/skills link fails" "not ok .claude/skills is a relati
 expect 1 "gitignored .claude/skills link fails" "not ok .claude/skills not gitignored" "rm -r ../../../.claude/skills && ln -s ../.agents/skills ../../../.claude/skills && echo '.claude/' > ../../../.gitignore"
 expect 1 "unterminated frontmatter fails" "not ok frontmatter closed by ---" "awk 'NR > 1 && /^---\$/ && !done {done = 1; next} {print}' SKILL.md > x && mv x SKILL.md"
 expect 1 "mismatched name quotes fail" "not ok frontmatter name: verify" "sed -i.bak \"s/^name: verify\$/name: \\\"verify'/\" SKILL.md && rm SKILL.md.bak"
+expect 0 "good frontmatter parses as YAML" "ok   frontmatter parses as YAML" ":"
+expect 1 "invalid YAML frontmatter fails" "not ok frontmatter parses as YAML" "awk '{print} /^name: verify\$/ {print \"metadata: [\"}' SKILL.md > x && mv x SKILL.md"
+npx_bin="$tmp/bin-offline"
+expect 0 "YAML parse skipped, not failed, when npx cannot run" "ok   frontmatter YAML parse skipped" ":"
+npx_bin="$tmp/bin"
 expect 1 "missing Helpers section fails" "not ok sections in order" "sed -i.bak '/^## Helpers$/d' SKILL.md && rm SKILL.md.bak"
 expect 1 "changed lib.sh fails" "not ok scripts/lib.sh is an unchanged copy" "echo '# local edit' >> scripts/lib.sh"
 expect 1 "missing lib.sh fails" "not ok scripts/lib.sh is an unchanged copy" "rm scripts/lib.sh"

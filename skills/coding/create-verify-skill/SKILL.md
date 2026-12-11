@@ -188,7 +188,8 @@ bash "$SKILL_DIR/scripts/check.sh" "$(git rev-parse --show-toplevel)"
 ```
 
 Fix the skill until no line starts with `not ok`. `check.sh` checks structure only. Whether
-the commands work is what step 6 proves.
+the commands work is what step 6 proves. It parses the frontmatter with `npx yaml@2.9.1`;
+when that cannot run, it prints a `skipped` line, and you check the frontmatter by eye.
 
 ### 6. Prove it
 
@@ -287,8 +288,9 @@ to `$VERIFY_EVIDENCE_DIR/blocked.md`.
   - Applies only the migrations the database lacks. Runs the seed only when the data it
     creates is missing, and creates the sign-in user separately when that user is missing.
   - Reads the database through the repo's own client (its driver or ORM, run with `node`
-    behind its env loader), shipped as a read-only helper such as `scripts/sql`. `psql`
-    may not be installed.
+    behind its env loader), shipped as a helper such as `scripts/sql` that opens a
+    read-only session (a guard against accidental writes, not a boundary). `psql` may not
+    be installed.
   - A local server shared by every worktree: never start it (a compose Postgres must
     already be up; refuse with the command that starts it). Use a database named
     `verify_db_name <app>` on it, created once when missing. `cleanup` never drops it; the

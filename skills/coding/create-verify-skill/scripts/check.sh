@@ -32,6 +32,17 @@ if [ -f "$md" ]; then
     d {exit}
     /^description:[[:space:]]*[>|][-+]?[[:space:]]*$/ {d = 1}
     END {exit !found}'"
+  # The line checks above miss other broken YAML ("metadata: ["), so parse it too, with the
+  # pinned parser this repo's own frontmatter check uses. Run from a neutral folder: the
+  # app's package.json and .npmrc do not apply. A known-good probe tells "cannot run"
+  # (no npx, offline) from "does not parse". A network that drops packets can stall the
+  # probe about 2 minutes.
+  parse_yaml() { (cd "${TMPDIR:-/tmp}" && npm_config_fetch_retries=0 npx -y yaml@2.9.1 --single --strict >/dev/null 2>&1); }
+  if printf 'a: 1\n' | parse_yaml; then
+    check "frontmatter parses as YAML" "printf '%s\n' \"\$fm\" | parse_yaml"
+  else
+    ok "frontmatter YAML parse skipped (could not run npx yaml@2.9.1)"
+  fi
   order="$(h2s "$md" | awk '
     { for (i = 1; i <= 6; i++) if (!(i in at) && ($0 == want[i] || index($0, want[i] " ") == 1)) at[i] = NR }
     BEGIN { split("Launch Doctor Drive Evidence Cleanup Helpers", want, " ") }

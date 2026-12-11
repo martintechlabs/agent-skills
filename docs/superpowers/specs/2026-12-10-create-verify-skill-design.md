@@ -318,7 +318,9 @@ skills/coding/create-verify-skill/
 Prints one `ok` / `not ok` line per check and exits non-zero on any `not ok`:
 
 - `.agents/skills/verify/SKILL.md` exists; its frontmatter is closed by `---`, has
-  `name: verify` and a non-empty `description` block scalar (`>-`).
+  `name: verify` and a non-empty `description` block scalar (`>-`), and parses as YAML
+  with `npx yaml@2.9.1` (the repo's own pinned parser). When that cannot run, an `ok`
+  line says the parse was skipped.
 - H2s `Launch`, `Doctor`, `Drive`, `Evidence`, `Cleanup`, `Helpers` exist in that order.
 - `scripts/launch`, `scripts/doctor`, `scripts/cleanup` exist, are executable, and pass
   `bash -n`; `scripts/lib.sh` is an unchanged copy of `references/verify-lib.sh`.

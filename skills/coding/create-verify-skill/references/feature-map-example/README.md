@@ -20,8 +20,9 @@ follow the matching feature file.
   `.env.local`; read it only through `node --env-file-if-exists=.env.local`).
 - The database is this workspace's own `neondb-branch` branch, made by the Orca setup
   step. Never point a drive at another workspace's port or database.
-- Read the database with `scripts/sql "<select ...>"`: read-only, through Tally's own
-  client and loader.
+- Read the database with `scripts/sql "<select ...>"`: a read-only session, through
+  Tally's own client and loader. Send reads only; the session guards against mistakes,
+  it does not stop a write on purpose.
 - `VERIFY_EVIDENCE_DIR` is set and the folder exists.
 
 ## Driving conventions

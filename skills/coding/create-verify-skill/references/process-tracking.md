@@ -53,18 +53,21 @@ printing it: `test -n "${NAME:-}"`.
 
 ## `scripts/sql`: read the database through the repo's client
 
-`psql` is often not installed. A small read-only helper uses the repo's own driver instead,
-behind its own loader, in a read-only session:
+`psql` is often not installed. A small helper uses the repo's own driver instead, behind
+its own loader, in a read-only session. That guards against an accidental write; it is not
+a boundary. The caller holds a URL that can write, and SQL can turn the setting off
+(`set default_transaction_read_only = off; commit; ...`). For a hard limit, connect as a
+database role without write privileges.
 
 ```bash
 #!/usr/bin/env bash
-# Read-only SQL against this workspace's database, through Tally's own pg client and loader.
+# Read SQL against this workspace's database, through Tally's own pg client and loader.
 # Usage: scripts/sql "select count(*) from users"   (prints one row per line, tab-separated)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 exec node --require ./scripts/load-env.cjs -e '
 const { Client } = require("pg");
-// Read-only for the whole session: "commit; delete ..." cannot escape a read-only transaction.
+// Read-only by default for the session: a guard against accidental writes, not a boundary.
 const client = new Client({ connectionString: process.env.DATABASE_URL, options: "-c default_transaction_read_only=on" });
 (async () => {
   await client.connect();
