@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Structural check of a generated verify skill at <repo-root>/.agents/skills/verify.
+# Usage: check.sh [repo-root]   (default: the current directory)
+# Prints one "ok   <check>" or "not ok <check>" line per check; exits 1 if any check fails.
+set -uo pipefail
+
+root="$(cd "${1:-.}" 2>/dev/null && pwd)" || { echo "not ok repo root ${1:-.} exists"; exit 1; }
+skill="$root/.agents/skills/verify"
+fail=0
+ok()  { echo "ok   $1"; }
+bad() { echo "not ok $1"; fail=1; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+# H2 headings of a markdown file, one per line, without the "## ".
+h2s() { awk '/^```/ {fence = !fence} !fence && /^## / {sub(/^## /, ""); print}' "$1"; }
+
+git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || bad "inside a git work tree"
+
+# --- SKILL.md -------------------------------------------------------------------------
+md="$skill/SKILL.md"
+if [ -f "$md" ]; then
+  ok "SKILL.md exists"
+  fm="$(awk 'NR == 1 && /^---$/ {f = 1; next} f && /^---$/ {exit} f' "$md")"
+  check "frontmatter name: verify" "printf '%s\n' \"\$fm\" | grep -Eq '^name:[[:space:]]*[\"'\'']?verify[\"'\'']?[[:space:]]*$'"
+  # A plain value, or a block scalar (>-, |) followed by an indented non-blank line.
+  check "frontmatter description" "printf '%s\n' \"\$fm\" | awk '
+    d && /^[[:space:]]+[^[:space:]]/ {found = 1; exit}
+    d {exit}
+    /^description:/ { v = \$0; sub(/^description:[[:space:]]*/, \"\", v)
+      if (v ~ /^[>|][-+]?[[:space:]]*$/) d = 1; else if (v != \"\") {found = 1; exit} }
+    END {exit !found}'"
+  order="$(h2s "$md" | awk '
+    { for (i = 1; i <= 5; i++) if (!(i in at) && ($0 == want[i] || index($0, want[i] " ") == 1)) at[i] = NR }
+    BEGIN { split("Launch Doctor Drive Evidence Cleanup", want, " ") }
+    END { for (i = 1; i <= 5; i++) { if (!(i in at) || (i > 1 && at[i] < at[i - 1])) { print "no"; exit } } print "yes" }')"
+  check "sections in order (Launch, Doctor, Drive, Evidence, Cleanup)" "[ \"\$order\" = yes ]"
+else
+  bad "SKILL.md exists"
+fi
+
+# --- scripts --------------------------------------------------------------------------
+for s in launch doctor cleanup; do
+  f="$skill/scripts/$s"
+  check "scripts/$s executable" "[ -f \"\$f\" ] && [ -x \"\$f\" ]"
+  if [ -f "$f" ] && head -n 1 "$f" | grep -Eq '^#!.*(bash|/sh)'; then
+    check "scripts/$s bash -n" "bash -n \"\$f\" 2>/dev/null"
+  fi
+done
+
+# --- feature map ----------------------------------------------------------------------
+readme="$skill/features/README.md"
+smoke="$( [ -f "$readme" ] && sed -nE 's/^Smoke journey:[[:space:]]*`?([a-z0-9-]+)`?[[:space:]]*$/\1/p' "$readme" | head -n 1)"
+check "smoke journey line in features/README.md" "[ -n \"\$smoke\" ]"
+[ -n "$smoke" ] && check "smoke journey file features/$smoke.md" "[ -f \"\$skill/features/\$smoke.md\" ]"
+
+count=0
+want_h2="$(printf '%s\n' "Sub-features" "How to get to it (user POV)" "Driving it with" "Gotchas")"
+for f in "$skill"/features/*.md; do
+  [ -f "$f" ] || continue
+  name="$(basename "$f" .md)"
+  [ "$name" = README ] && continue
+  if ! printf '%s\n' "$name" | grep -Eq '^[a-z0-9-]+$'; then bad "feature name $name matches ^[a-z0-9-]+\$"; continue; fi
+  count=$((count + 1))
+  got_h2="$(h2s "$f" | sed -E 's/^Driving it with .+$/Driving it with/')"
+  check "$name sections (Sub-features, How to get to it (user POV), Driving it with <harness>, Gotchas)" "[ \"\$got_h2\" = \"\$want_h2\" ]"
+done
+check "3-5 feature files (found $count)" "[ $count -ge 3 ] && [ $count -le 5 ]"
+
+# --- hygiene --------------------------------------------------------------------------
+if [ -d "$skill" ]; then
+  hits="$(grep -rIlwE 'TODO|TBD|FIXME' "$skill" 2>/dev/null | sed "s|^$root/||")"
+  check "no TODO/TBD/FIXME${hits:+ ($(echo $hits))}" "[ -z \"\$hits\" ]"
+  ignored="$(find "$skill" -type f -exec git -C "$root" check-ignore {} + 2>/dev/null | sed "s|^$root/||")"
+  check "not gitignored${ignored:+ ($(echo $ignored))}" "[ -z \"\$ignored\" ]"
+fi
+
+# Claude Code reads .claude/skills; the real folder is .agents/skills/verify.
+link="$root/.claude/skills/verify"
+if [ -e "$link" ] || [ -L "$link" ]; then
+  check ".claude/skills/verify resolves to .agents/skills/verify" \
+    "[ -L \"\$link\" ] && [ -d \"\$link\" ] && [ \"\$(cd \"\$link\" && pwd -P)\" = \"\$(cd \"\$skill\" 2>/dev/null && pwd -P)\" ]"
+elif [ -f "$root/CLAUDE.md" ] || [ -d "$root/.claude" ]; then
+  bad ".claude/skills/verify link exists (repo uses Claude Code: CLAUDE.md or .claude/)"
+fi
+
+exit $fail

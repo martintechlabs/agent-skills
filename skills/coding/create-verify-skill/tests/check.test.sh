@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Tests for scripts/check.sh. Each case builds a generated verify skill in a temp git repo
+# (never committed: a file named SKILL.md outside skills/<category>/<name>/ fails the repo guard).
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+check="$here/../scripts/check.sh"
+example="$here/../references/feature-map-example"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+n=0
+
+make_good() { # make_good <dir>
+  local d="$1" s="$1/.agents/skills/verify"
+  mkdir -p "$s/scripts" "$s/features" "$d/.claude/skills"
+  git -C "$d" init -q
+  cat >"$s/SKILL.md" <<'MD'
+---
+name: verify
+description: >-
+  Drive Tally (a team expense tracker) in a browser and from its CLI, as a member does.
+  Use to prove a change to sign-in, expenses or export works in the running app.
+---
+
+# Verify: Tally
+
+## Launch
+
+Run `scripts/launch` in the background.
+
+## Doctor
+
+Run `scripts/doctor`.
+
+## Drive
+
+Follow `features/README.md`.
+
+## Evidence
+
+Write proof into `$VERIFY_EVIDENCE_DIR`.
+
+## Cleanup
+
+Run `scripts/cleanup`.
+MD
+  for f in launch doctor cleanup; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$s/scripts/$f"
+    chmod +x "$s/scripts/$f"
+  done
+  cp "$example"/*.md "$s/features/"
+  touch "$d/CLAUDE.md"
+  ln -s ../../.agents/skills/verify "$d/.claude/skills/verify"
+}
+
+# expect <exit> <test name> <expected substring or "-" for "no not ok line"> <mutation...>
+expect() {
+  local want="$1" name="$2" needle="$3"; shift 3
+  n=$((n + 1))
+  local d="$tmp/case$n"
+  mkdir -p "$d"
+  make_good "$d"
+  (cd "$d/.agents/skills/verify" && eval "$*") >/dev/null 2>&1
+  local out got
+  out="$(bash "$check" "$d" 2>&1)"; got=$?
+  if [ "$got" -ne "$want" ]; then
+    echo "not ok $name (exit $got, want $want)"; printf '%s\n' "$out" | grep '^not ok' | sed 's/^/    /'; fail=1; return
+  fi
+  if [ "$needle" = "-" ]; then
+    if printf '%s\n' "$out" | grep -q '^not ok'; then echo "not ok $name (unexpected not ok)"; fail=1; return; fi
+  elif ! printf '%s\n' "$out" | grep -qF -- "$needle"; then
+    echo "not ok $name (no line containing [$needle])"; printf '%s\n' "$out" | sed 's/^/    /'; fail=1; return
+  fi
+  echo "ok   $name"
+}
+
+expect 0 "good fixture passes" - ":"
+expect 1 "missing SKILL.md fails" "not ok SKILL.md exists" "rm SKILL.md"
+expect 1 "wrong name fails" "not ok frontmatter name: verify" "sed -i.bak 's/^name: verify$/name: verify-tally/' SKILL.md && rm SKILL.md.bak"
+expect 1 "missing description fails" "not ok frontmatter description" "awk 'BEGIN{skip=0} /^description:/{skip=1;next} skip && /^  /{next} {skip=0; print}' SKILL.md > x && mv x SKILL.md"
+expect 1 "misordered sections fail" "not ok sections in order" "sed -i.bak -e 's/^## Launch$/## TMP/' -e 's/^## Doctor$/## Launch/' -e 's/^## TMP$/## Doctor/' SKILL.md && rm SKILL.md.bak"
+expect 1 "non-executable script fails" "not ok scripts/doctor executable" "chmod -x scripts/doctor"
+expect 1 "script syntax error fails" "not ok scripts/launch bash -n" "echo 'if then' >> scripts/launch"
+expect 1 "no smoke line fails" "not ok smoke journey line" "grep -v '^Smoke journey:' features/README.md > x && mv x features/README.md"
+expect 1 "smoke file missing fails" "not ok smoke journey file" "sed -i.bak 's/^Smoke journey: .*/Smoke journey: checkout/' features/README.md && rm features/README.md.bak"
+expect 1 "two features fail" "not ok 3-5 feature files" "rm features/export-cli.md"
+expect 1 "six features fail" "not ok 3-5 feature files" "for i in 1 2 3; do cp features/add-expense.md features/extra-\$i.md; done"
+expect 1 "bad feature name fails" "not ok feature name Add_Expense" "mv features/add-expense.md features/Add_Expense.md"
+expect 1 "missing feature section fails" "not ok add-expense sections" "sed -i.bak '/^## Gotchas$/d' features/add-expense.md && rm features/add-expense.md.bak"
+expect 1 "TODO fails" "not ok no TODO/TBD/FIXME" "echo 'TODO: finish' >> features/sign-in.md"
+expect 1 "gitignored skill fails" "not ok not gitignored" "echo '.agents/' > ../../../.gitignore"
+expect 1 "dangling symlink fails" "not ok .claude/skills/verify resolves" "rm ../../../.claude/skills/verify && ln -s ../../nowhere ../../../.claude/skills/verify"
+expect 1 "missing link with CLAUDE.md fails" "not ok .claude/skills/verify link exists" "rm ../../../.claude/skills/verify"
+expect 0 "no link is fine without Claude Code" - "rm -r ../../../.claude ../../../CLAUDE.md"
+
+exit $fail

@@ -1,0 +1,47 @@
+# Tally verification map
+
+Smoke journey: sign-in
+
+Tally is an invented team expense tracker, used here only to show the shape of a feature
+map. A real map names the real app's routes, handles, seed data and commands. This folder
+is the maintained source for verifying what a Tally user can do: read this index, then
+follow the matching feature file.
+
+## Baseline preconditions
+
+- Tally runs from `scripts/launch`, which prints and records its port. Every URL below is
+  `http://localhost:$PORT`, with `PORT` read from `scripts/doctor`'s check or the launch log.
+- `scripts/doctor` exits 0 before the first drive and again after any failed drive.
+- The seed creates the user `demo@tally.test` (password in `$TALLY_SEED_PASSWORD`), the
+  team `Demo team`, and two expenses: `Team lunch` (42.00) and `Train tickets` (118.50).
+- The database is this workspace's own (`tally_<worktree folder>` on the local Postgres).
+  Never point a drive at another workspace's port or database.
+- `VERIFY_EVIDENCE_DIR` is set and the folder exists.
+
+## Driving conventions
+
+- Start each journey from the baseline. A journey that adds data removes it at the end
+  through the UI, and keeps its evidence.
+- Find elements by role and accessible name (`getByRole("button", { name: "Save expense" })`)
+  or by `data-testid`. Never by coordinates, child index or generated class name.
+- Wait for the state you assert (a heading, a row, a status message), never a fixed sleep.
+- The CLI runs in its own `tmux` session per drive, named `tally-verify-<feature>`.
+
+## Proof and skip reporting
+
+- Capture the action and the resulting state: a screenshot after each key step, plus a
+  `<feature>.md` with the text read back from the page or terminal.
+- Check the side effect a journey promises (a stored row, a written file) from a second
+  view, and record it in `<feature>.md`.
+- Name evidence files after the feature (`sign-in-dashboard.png`, `export-cli.md`).
+- Never write `$TALLY_SEED_PASSWORD`, a session cookie or a connection string into
+  evidence. Screenshot the sign-in form before the password is typed.
+- Report an entry point you could not reach with the command tried and the missing
+  precondition. Never report it as verified through a different entry point.
+
+## Features
+
+- [Sign in](./sign-in.md): sign in, wrong password, protected-page redirect, sign out.
+- [Add an expense](./add-expense.md): add from the form and the keyboard shortcut,
+  validation, persistence.
+- [Export from the CLI](./export-cli.md): CSV export to stdout and to a file.
