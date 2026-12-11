@@ -94,9 +94,11 @@ bash skills/<category>/<skill-name>/tests/run.sh
 ```
 
 Present on `github-lockdown` (a plain-bash suite against `fake-gh` fixtures in the
-skill's `tests/` dir) and `design-md` (a bash contract check plus a `node --test`
-suite). Neither makes network calls or touches real GitHub state. A test result line
-looks like `ok   <description>`; grep for `not ok` to find failures.
+skill's `tests/` dir), `design-md` (a bash contract check plus a `node --test`
+suite) and `create-verify-skill` (plain bash against temp git repos; it starts short-lived
+`sleep` process trees and binds a loopback port, and kills only what it started). None
+makes network calls or touches real GitHub state. A test result line looks like
+`ok   <description>`; grep for `not ok` to find failures.
 
 `neondb-branch` is the one exception to "no network": its script is TypeScript, not
 bash, so its `run.sh` bootstraps a throwaway harness (vitest + `@electric-sql/pglite` +
