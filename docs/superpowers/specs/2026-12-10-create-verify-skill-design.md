@@ -101,8 +101,8 @@ The user chose approach 1.
 - `.agents/skills/verify/` is the real folder, so Codex and other agentskills.io agents
   read it. The relative symlink makes Claude Code read the same files. This is the
   layout `npx skills` already uses (`~/.claude/skills/<x> -> ../../.agents/skills/<x>`).
-- The symlink is created only when the repo already shows Claude Code use (`CLAUDE.md`
-  or a `.claude/` folder at the root).
+- The symlink is always created. (Changed after the live run: a repo with only `AGENTS.md`
+  got no link, and a relative link costs nothing.)
 - **Existing skill:** if `.agents/skills/verify/SKILL.md` or
   `.claude/skills/verify/SKILL.md` exists, stop and report. No overwrite.
 - Nothing under the skill folder may be gitignored: a skill that git ignores never

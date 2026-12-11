@@ -101,17 +101,22 @@ fi
 grep -q '"status": *"ready"' .neondb/state.json 2>/dev/null \
   || { echo "this workspace has no ready database: run npm run db:provision (a human step)" >&2; exit 1; }
 test -n "${TALLY_VERIFY_PASSWORD:-}" \
-  || { echo "TALLY_VERIFY_PASSWORD is not set: set it in this repo's Orca environment" >&2; exit 1; }
+  || { echo "TALLY_VERIFY_PASSWORD is not set: set it, then start a new session" >&2; exit 1; }
+# launch picks the port, so it sets the origin too; next.mjs binds to the origin's host.
+export TALLY_APP_ORIGIN="http://localhost:$PORT"
 
+# `npm run dev` is `db:sync && build:worker && next dev`: run the steps, exec only the server.
+npm run db:sync        # checks this workspace owns its Neon branch: before any write
+# Tally's db:migrate and owner scripts preload scripts/load-env.cjs (check package.json).
+# A script without the loader would write to whatever DATABASE_URL the shell holds.
 npm run db:migrate     # applies only the migrations this database lacks
 # The seed makes no sign-in user, so create it with Tally's own command when it is missing.
 users="$("$here/sql" "select count(*) from users where email = 'verify@tally.test'")"
 if [ "$users" = 0 ]; then
-  printf '%s\n' "$TALLY_VERIFY_PASSWORD" | npm run --silent owner -- --name Verify --email verify@tally.test
+  printf '%s\n' "$TALLY_VERIFY_PASSWORD" \
+    | npm run --silent owner -- --name Verify --email verify@tally.test \
+    || { echo "owner refused (it runs only while Tally has no owner): add verify@tally.test from Members" >&2; exit 1; }
 fi
-
-# `npm run dev` is `db:sync && build:worker && next dev`: run the steps, exec only the server.
-npm run db:sync
 npm run build:worker
 verify_record "$$" "$PORT"   # exec keeps this pid and its start time for the server
 exec node scripts/next.mjs dev --port "$PORT"

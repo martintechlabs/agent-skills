@@ -80,6 +80,7 @@ verify_record() {
   _verify_write "$d" port "$2" && _verify_write "$d" launch.pid "$1"$'\n'"$started"
 }
 
+# shortcut: probes loopback only, so launch binds to loopback; add a host argument when an app must bind elsewhere.
 _verify_port_used() {
   (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || (exec 3<>"/dev/tcp/localhost/$1") 2>/dev/null
 }

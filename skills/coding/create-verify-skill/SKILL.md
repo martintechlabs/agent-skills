@@ -39,6 +39,9 @@ In the commands below, `SKILL_DIR` is this skill's folder (the one holding this 
 - `references/process-tracking.md`: how `launch`, `doctor` and `cleanup` use that lib.
 - `references/feature-map-example/`: a worked feature map for an invented app.
 
+Each Bash tool call can be a new shell. Set `SKILL_DIR` and `VERIFY_EVIDENCE_DIR` again at
+the top of every call that uses them, and run each multi-line block below in one call.
+
 ## What you write
 
 ```
@@ -56,10 +59,11 @@ In the commands below, `SKILL_DIR` is this skill's folder (the one holding this 
 ```
 
 - `.agents/skills/verify/` is the real folder, so Codex and other agents read it.
-- Create the relative symlink only when the repo already uses Claude Code (`CLAUDE.md` or a
-  `.claude/` folder at the root): `mkdir -p .claude/skills && ln -s ../../.agents/skills/verify .claude/skills/verify`.
+- Always create the relative symlink, so Claude Code finds the skill:
+  `mkdir -p .claude/skills && ln -s ../../.agents/skills/verify .claude/skills/verify`.
 - Nothing under `.agents/skills/verify/` may be gitignored: another workspace would never get it.
-- Change nothing else in the repo. No product code, no dependency, no lockfile.
+- Change nothing else that git tracks. No product code, no dependency, no lockfile. Ignored
+  output of the repo's own commands (a build folder) is fine.
 
 ## Procedure
 
@@ -73,7 +77,7 @@ In the commands below, `SKILL_DIR` is this skill's folder (the one holding this 
 - Make the evidence folder and keep `.progress/` out of git, locally:
 
   ```bash
-  export VERIFY_EVIDENCE_DIR=.progress/verify/create
+  export VERIFY_EVIDENCE_DIR=.progress/verify/create-$(date +%Y%m%d-%H%M%S)
   mkdir -p "$VERIFY_EVIDENCE_DIR"
   git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-path info/exclude)"
   ```
@@ -83,24 +87,35 @@ In the commands below, `SKILL_DIR` is this skill's folder (the one holding this 
 Answer each question from the code: README, package scripts, Makefile, Procfile, compose
 files, `.env.example`, CI workflows, test config, routes, commands, docs. Use a read-only
 subagent for the broad sweep when you have one. Ask the user only what the repo cannot
-answer.
+answer. In an Orca dispatch (your prompt carries Task and Dispatch IDs), ask with the
+preamble's `ask` command, never a local question prompt.
 
 - **Surface:** what does a user touch? Web UI, API, CLI or TUI, desktop app. If several,
   pick the primary one and name the others.
-- **Run:** the repo's own dev or start command, how it takes a port, and how it loads its
-  environment (a loader script, `node --env-file`, the framework).
+- **Run:** the repo's own dev or start command, how it takes a port, which host it binds
+  (some bind to the host of a configured origin), and how it loads its environment (a loader
+  script, `node --env-file`, the framework). Read every step a chained script runs.
 - **Environment:** the variable names the app needs to start and to sign in, from
-  `.env.example` and its config loader. Check each is set without printing a value:
-  `for v in NAME_A NAME_B; do test -n "${!v:-}" || echo "missing: $v"; done`, and list the
-  keys an env file sets with `grep -E '^[A-Za-z_][A-Za-z0-9_]*=.' .env.local | sed 's/=.*//'`.
-  In Orca, secrets set for a repo reach the sessions Orca opens in that repo's workspace. A
-  session started from another workspace does not get them: run this skill from a session
-  opened in the target workspace.
+  `.env.example` and its config loader. Sort them:
+  - Supplied by a repo loader (a database URL it reads from its own file): note the loader
+    and the file.
+  - Decided by `launch` (the port, an origin or base URL on that port, a database name):
+    `launch` sets them. Not a blocker.
+  - Credentials (secrets, tokens, the sign-in password): only the human supplies these.
+
+  Check each credential the way the app sees it, printing names only: the shell with
+  `for v in NAME_A NAME_B; do test -n "${!v:-}" || echo "missing: $v"; done`, and each env
+  file the loader reads with `grep -E '^[A-Za-z_][A-Za-z0-9_]*=.' <file> | sed 's/=.*//'`.
+  A credential missing from both blocks at step 3. Either nobody set it, or it was set (in
+  Orca's environment for the repo, a shell profile) after this session started: a running
+  session never sees new values. The human step: set it, then start a new session here.
 - **Data:** migrations and seed. Where the database lives: a hosted per-workspace branch (for example `neondb-branch`), a local
   server shared by every worktree, SQLite in a data folder, or none.
 - **Sign-in account:** the user a drive signs in as, and the variable that holds its
   password. When the seed creates no user, find the repo's own account-creation command and
-  whether it runs without a terminal (flags, or a password piped on stdin). The password
+  whether it runs without a terminal (flags, or a password piped on stdin). Note the role it
+  gives (an owner or admin account goes in Danger) and when it refuses (for example, once
+  any owner exists). The password
   always comes from a variable the human names and sets; never invent one. If the repo has
   no such variable yet, that is a question for the human (step 3).
 - **Drive:** an existing harness first (Playwright or Cypress specs, an `expect` script, a
@@ -108,24 +123,26 @@ answer.
   for a CLI or TUI, plain HTTP for a service.
 - **Observe:** screenshots, terminal captures, response bodies, logs, exit codes, rows.
 - **Isolate:** can two instances run side by side? Check ports, database, data folders,
-  browser profiles, caches, and auth callbacks pinned to one host or port.
+  browser profiles, caches, auth callbacks pinned to one host or port, and outside stores
+  the instance shares with production (object storage, queues, email).
 - **Danger:** actions a driving agent must never take (send real email, charge a card, call
-  a paid API, start a production job).
+  a paid API, start a production job, delete from a store that production shares).
 
 ### 3. Check the base
 
 Start the app the way the repo documents it, in the background, recorded so you can stop
-exactly what you started:
+exactly what you started. Run the block in one shell call:
 
 ```bash
 . "$SKILL_DIR/references/verify-lib.sh"
 PORT="$(verify_port)"
-<the repo's start command, on $PORT> > "$VERIFY_EVIDENCE_DIR/base.log" 2>&1 &
-verify_record $! "$PORT"
+<the repo's start command, on $PORT, with the values launch derives> > "$VERIFY_EVIDENCE_DIR/base.log" 2>&1 &
+verify_record $! "$PORT"   # "cannot read the start time": it already exited; read base.log
 # probe it (curl), read base.log, then:
 verify_stop
 ```
 
+Run it even when step 2 found a credential missing: the exact error goes in the report.
 If it does not build, start, or reach a usable state, **stop**: report the exact error and
 the smallest change that would fix it. Do not change product code to get past it, and never
 make up a secret, a token or a password to get past a missing one.
@@ -135,15 +152,15 @@ If this workspace has no database yet and making one is external or costly (a
 command and target. `neondb-branch` provisioning deletes and rebuilds the workspace branch.
 
 **Stop** means: write nothing under `.agents/skills/verify/`, give step 7's blocked report,
-and end. Blockers that only the human can clear: a missing secret, a sign-in account with no
-password variable, a database that needs provisioning, a product bug.
+and end. Blockers that only the human can clear: a missing credential, a sign-in account the
+repo's command cannot create, a database that needs provisioning, a product bug.
 
 ### 4. Write the skill
 
 Follow [The generated skill](#the-generated-skill) below, the shapes in
 `references/process-tracking.md`, and the worked map in `references/feature-map-example/`.
 Copy `references/verify-lib.sh` unchanged to `.agents/skills/verify/scripts/lib.sh`. Make
-`launch`, `doctor` and `cleanup` executable. Create the symlink when the rule above says so.
+`launch`, `doctor` and `cleanup` executable. Create the symlink.
 
 ### 5. Check the structure
 
@@ -178,8 +195,8 @@ the commands work is what step 6 proves.
 ### 7. Report
 
 **Blocked:** what blocks, the exact human step that clears it, and the interview answers from
-step 2 (surface, run, environment names, data, account, drive, isolation, danger), so the
-next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.md`.
+step 2 (surface, run, environment names, data, account, drive, observe, isolation, danger),
+so the next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.md`.
 
 **Proved:**
 
@@ -220,9 +237,12 @@ next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.m
 - Loads the environment the way the repo does (its loader script, `node --env-file`, the
   framework). Never `source` a `.env` file in bash: bash expands `$` inside values, and
   `set -a` exports every secret to the server.
+- Sets the values it decides (an origin or base URL on its port) and binds to loopback
+  (`localhost`): the lib's port check probes loopback only.
 - When the seed creates no sign-in user, creating that user with the repo's own command is
   part of the seed: run it only when the user is missing, with the password from the
-  variable the human named. Refuse, naming the variable, when it is not set.
+  variable the human named. Refuse, naming the variable, when it is not set. When the
+  command refuses (an owner already exists), refuse with the human step that adds the user.
 - Refuses while `verify_running` says the last launch still runs: "run scripts/cleanup first".
 - Port from `verify_port`, never hardcoded. An app that only works on one port sets
   `VERIFY_PORT`, says so in Gotchas, and refuses when another process holds that port.
@@ -231,6 +251,10 @@ next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.m
   - **Never provisions or resets.** It uses what the workspace setup made and refuses with
     the command that makes it when it is missing. No provisioning, no `migrate reset`, no
     drop, nothing that discards data.
+  - Every database command goes through the repo's guard or env loader. Read each script
+    it calls: two scripts can do one job, one behind the loader and one against whatever
+    `DATABASE_URL` the shell holds. Run the repo's own check (a branch-ownership sync)
+    before any write.
   - Applies only the migrations the database lacks; seeds only when the sign-in user is missing.
   - Reads the database through the repo's own client (its driver or ORM, run with `node`
     behind its env loader), shipped as a read-only helper such as `scripts/sql`. `psql`
@@ -261,6 +285,8 @@ next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.m
   `chrome` that is not installed, or fixtures that build and serve their own copy. Then
   import the library directly (`chromium.launch()` from `playwright` or `@playwright/test`),
   which uses the browser in `~/.cache/ms-playwright`.
+- Each drive uses a fresh browser context: cookies on `localhost` are not per port, so a
+  shared profile mixes sessions from different workspaces.
 - Stable handles only: ARIA roles and accessible names, `data-*` attributes, route paths,
   prompt strings. Never coordinates, tab order, child indexes or generated class names.
 - Use the real user path. Never test-only endpoints, internal setters, or direct writes to

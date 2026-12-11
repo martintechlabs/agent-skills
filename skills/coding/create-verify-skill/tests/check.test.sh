@@ -44,13 +44,17 @@ Write proof into `$VERIFY_EVIDENCE_DIR`.
 ## Cleanup
 
 Run `scripts/cleanup`.
+
+## Helpers
+
+`scripts/lib.sh`: process tracking, sourced by the scripts.
 MD
   for f in launch doctor cleanup; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$s/scripts/$f"
     chmod +x "$s/scripts/$f"
   done
+  cp "$here/../references/verify-lib.sh" "$s/scripts/lib.sh"
   cp "$example"/*.md "$s/features/"
-  touch "$d/CLAUDE.md"
   ln -s ../../.agents/skills/verify "$d/.claude/skills/verify"
 }
 
@@ -91,7 +95,9 @@ expect 1 "missing feature section fails" "not ok add-expense sections" "sed -i.b
 expect 1 "TODO fails" "not ok no TODO/TBD/FIXME" "echo 'TODO: finish' >> features/sign-in.md"
 expect 1 "gitignored skill fails" "not ok not gitignored" "echo '.agents/' > ../../../.gitignore"
 expect 1 "dangling symlink fails" "not ok .claude/skills/verify resolves" "rm ../../../.claude/skills/verify && ln -s ../../nowhere ../../../.claude/skills/verify"
-expect 1 "missing link with CLAUDE.md fails" "not ok .claude/skills/verify link exists" "rm ../../../.claude/skills/verify"
-expect 0 "no link is fine without Claude Code" - "rm -r ../../../.claude ../../../CLAUDE.md"
+expect 1 "missing link fails" "not ok .claude/skills/verify link exists" "rm -r ../../../.claude"
+expect 1 "missing Helpers section fails" "not ok sections in order" "sed -i.bak '/^## Helpers$/d' SKILL.md && rm SKILL.md.bak"
+expect 1 "changed lib.sh fails" "not ok scripts/lib.sh is an unchanged copy" "echo '# local edit' >> scripts/lib.sh"
+expect 1 "missing lib.sh fails" "not ok scripts/lib.sh is an unchanged copy" "rm scripts/lib.sh"
 
 exit $fail

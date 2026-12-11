@@ -6,6 +6,7 @@ set -uo pipefail
 
 root="$(cd "${1:-.}" 2>/dev/null && pwd)" || { echo "not ok repo root ${1:-.} exists"; exit 1; }
 skill="$root/.agents/skills/verify"
+lib="$(cd "$(dirname "$0")/../references" && pwd)/verify-lib.sh"
 fail=0
 ok()  { echo "ok   $1"; }
 bad() { echo "not ok $1"; fail=1; }
@@ -30,10 +31,10 @@ if [ -f "$md" ]; then
       if (v ~ /^[>|][-+]?[[:space:]]*$/) d = 1; else if (v != \"\") {found = 1; exit} }
     END {exit !found}'"
   order="$(h2s "$md" | awk '
-    { for (i = 1; i <= 5; i++) if (!(i in at) && ($0 == want[i] || index($0, want[i] " ") == 1)) at[i] = NR }
-    BEGIN { split("Launch Doctor Drive Evidence Cleanup", want, " ") }
-    END { for (i = 1; i <= 5; i++) { if (!(i in at) || (i > 1 && at[i] < at[i - 1])) { print "no"; exit } } print "yes" }')"
-  check "sections in order (Launch, Doctor, Drive, Evidence, Cleanup)" "[ \"\$order\" = yes ]"
+    { for (i = 1; i <= 6; i++) if (!(i in at) && ($0 == want[i] || index($0, want[i] " ") == 1)) at[i] = NR }
+    BEGIN { split("Launch Doctor Drive Evidence Cleanup Helpers", want, " ") }
+    END { for (i = 1; i <= 6; i++) { if (!(i in at) || (i > 1 && at[i] < at[i - 1])) { print "no"; exit } } print "yes" }')"
+  check "sections in order (Launch, Doctor, Drive, Evidence, Cleanup, Helpers)" "[ \"\$order\" = yes ]"
 else
   bad "SKILL.md exists"
 fi
@@ -46,6 +47,7 @@ for s in launch doctor cleanup; do
     check "scripts/$s bash -n" "bash -n \"\$f\" 2>/dev/null"
   fi
 done
+check "scripts/lib.sh is an unchanged copy of references/verify-lib.sh" "cmp -s \"\$skill/scripts/lib.sh\" \"\$lib\""
 
 # --- feature map ----------------------------------------------------------------------
 readme="$skill/features/README.md"
@@ -79,8 +81,8 @@ link="$root/.claude/skills/verify"
 if [ -e "$link" ] || [ -L "$link" ]; then
   check ".claude/skills/verify resolves to .agents/skills/verify" \
     "[ -L \"\$link\" ] && [ -d \"\$link\" ] && [ \"\$(cd \"\$link\" && pwd -P)\" = \"\$(cd \"\$skill\" 2>/dev/null && pwd -P)\" ]"
-elif [ -f "$root/CLAUDE.md" ] || [ -d "$root/.claude" ]; then
-  bad ".claude/skills/verify link exists (repo uses Claude Code: CLAUDE.md or .claude/)"
+else
+  bad ".claude/skills/verify link exists"
 fi
 
 exit $fail
