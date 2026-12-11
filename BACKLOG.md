@@ -57,7 +57,7 @@ two would race on the port and the record. Fix: have `verify-lib.sh` record a "s
 state at the top of `launch`, then record again before `exec`; `doctor` reports "launch in
 setup". Low risk today: one agent drives one worktree.
 
-## 7. `create-verify-skill`: two lib edge cases declined in final review
+## 7. `create-verify-skill`: lib edge cases declined in review
 
 - `verify_db_name` maps worktree names that differ only by case or punctuation
   (`Feature.Login-2`, `feature_login_2`) to the same database name, and two 70-character
@@ -65,3 +65,8 @@ setup". Low risk today: one agent drives one worktree.
   `cksum` of the worktree path when this bites. Unlikely with Orca's generated names.
 - When the recorded top pid has died but a descendant still holds the port, `cleanup` is
   silent. **Do:** after `verify_stop`, warn (read-only) when the recorded port still answers.
+- `verify_stop` lists the tree once, before TERM. A child that a SIGTERM handler or a
+  supervisor starts during the 10-second grace is not in the list and keeps running
+  (Codex review, PR #58). **Do:** while the top pid lives, list its descendants again in
+  the wait loop and add new ones, with their start times, before KILL. The port warning
+  above would also catch it.

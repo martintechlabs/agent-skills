@@ -317,19 +317,20 @@ skills/coding/create-verify-skill/
 
 Prints one `ok` / `not ok` line per check and exits non-zero on any `not ok`:
 
-- `.agents/skills/verify/SKILL.md` exists; frontmatter has `name: verify` and a
-  non-empty `description`.
-- H2s `Launch`, `Doctor`, `Drive`, `Evidence`, `Cleanup` exist in that order.
+- `.agents/skills/verify/SKILL.md` exists; its frontmatter is closed by `---`, has
+  `name: verify` and a non-empty `description` block scalar (`>-`).
+- H2s `Launch`, `Doctor`, `Drive`, `Evidence`, `Cleanup`, `Helpers` exist in that order.
 - `scripts/launch`, `scripts/doctor`, `scripts/cleanup` exist, are executable, and pass
-  `bash -n`.
+  `bash -n`; `scripts/lib.sh` is an unchanged copy of `references/verify-lib.sh`.
 - `features/README.md` has a `Smoke journey: <name>` line and `features/<name>.md`
   exists.
 - 3-5 feature files whose names match `^[a-z0-9-]+$`; each has the four H2s in order
   (the third starting `Driving it with `).
 - No `TODO`, `TBD` or `FIXME` in the skill's files.
 - No file under the skill folder is gitignored (`git check-ignore`).
-- When `.claude/skills/verify` exists, it is a symlink that resolves to the same
-  `SKILL.md`.
+- `.claude/skills/verify` exists and resolves to `.agents/skills/verify`. The link it
+  goes through (`.claude/skills/verify`, or `.claude/skills` when that folder is the
+  link) is relative and not gitignored.
 
 ## Validation
 

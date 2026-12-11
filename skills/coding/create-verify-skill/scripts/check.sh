@@ -22,7 +22,9 @@ md="$skill/SKILL.md"
 if [ -f "$md" ]; then
   ok "SKILL.md exists"
   fm="$(awk 'NR == 1 && /^---$/ {f = 1; next} f && /^---$/ {exit} f' "$md")"
-  check "frontmatter name: verify" "printf '%s\n' \"\$fm\" | grep -Eq '^name:[[:space:]]*[\"'\'']?verify[\"'\'']?[[:space:]]*$'"
+  # Unclosed, the whole file reads as frontmatter and a loader skips the skill.
+  check "frontmatter closed by ---" "awk 'NR == 1 && !/^---\$/ {exit 1} NR > 1 && /^---\$/ {c = 1; exit} END {exit !c}' \"\$md\""
+  check "frontmatter name: verify" "printf '%s\n' \"\$fm\" | grep -Eq '^name:[[:space:]]*(verify|\"verify\"|'\''verify'\'')[[:space:]]*$'"
   # A block scalar (>-, |) with an indented non-blank line: a plain value with ": " or a
   # quote may not parse as YAML, and loaders skip a skill whose frontmatter does not parse.
   check "frontmatter description (a >- block scalar)" "printf '%s\n' \"\$fm\" | awk '
@@ -82,9 +84,13 @@ if [ -e "$link" ] || [ -L "$link" ]; then
   # Not -L: .claude/skills may itself be a link to .agents/skills.
   check ".claude/skills/verify resolves to .agents/skills/verify" \
     "[ -d \"\$link\" ] && [ \"\$(cd \"\$link\" && pwd -P)\" = \"\$(cd \"\$skill\" 2>/dev/null && pwd -P)\" ]"
+  # The link to check: verify itself, or .claude/skills when that folder is the link.
+  rel=.claude/skills/verify
+  [ -L "$link" ] || { [ -L "$root/.claude/skills" ] && rel=.claude/skills; }
   # An absolute link points into this worktree from every other one.
-  [ -L "$link" ] && check ".claude/skills/verify is a relative link" "readlink \"\$link\" | grep -qv '^/'"
-  check ".claude/skills/verify not gitignored" "! git -C \"\$root\" check-ignore -q .claude/skills/verify"
+  [ -L "$root/$rel" ] && check "$rel is a relative link" "readlink \"\$root/\$rel\" | grep -qv '^/'"
+  # Exit 1 only: check-ignore exits 128 on a path beyond a symlink.
+  check "$rel not gitignored" "git -C \"\$root\" check-ignore -q \"\$rel\"; [ \$? -eq 1 ]"
 else
   bad ".claude/skills/verify link exists"
 fi
