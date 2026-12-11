@@ -367,7 +367,8 @@ commands, menus and docs:
 
 These hold for your own proof in step 6 and go, for this app, into the generated skill.
 
-- Capture the action and the resulting state, not only the final screen.
+- Capture the action and the resulting state, not only the final screen. Screenshot after
+  the page's data has loaded: wait for the loaded content, not only a heading.
 - Check side effects (a row written, a file created, a message queued) from a second view,
   and record them in a `.md` or `.txt` file.
 - Mocks only where a production boundary already isolates an outside system.
