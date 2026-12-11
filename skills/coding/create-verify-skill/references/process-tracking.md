@@ -101,9 +101,10 @@ fi
 grep -q '"status": *"ready"' .neondb/state.json 2>/dev/null \
   || { echo "this workspace has no ready database: run npm run db:provision (a human step)" >&2; exit 1; }
 # The password may be in the shell or in .env.local: read it the way Tally's loader does.
-password() { node --env-file-if-exists=.env.local -e 'process.stdout.write(process.env.TALLY_VERIFY_PASSWORD ?? "")'; }
-[ -n "$(password)" ] \
-  || { echo "TALLY_VERIFY_PASSWORD is not set (shell or .env.local): set it, then start a new session" >&2; exit 1; }
+pw="$(node --env-file-if-exists=.env.local -e 'process.stdout.write(process.env.TALLY_VERIFY_PASSWORD ?? "")')"
+# Tally's owner command takes 12-128 characters: check here, before any setup step. Never echo it.
+[ "${#pw}" -ge 12 ] && [ "${#pw}" -le 128 ] \
+  || { echo "TALLY_VERIFY_PASSWORD must be 12-128 characters (shell or .env.local): a human sets it" >&2; exit 1; }
 # launch picks the port, so it sets the origin too; next.mjs binds to the origin's host.
 export TALLY_APP_ORIGIN="http://localhost:$PORT"
 
@@ -115,7 +116,7 @@ npm run db:migrate     # applies only the migrations this database lacks
 # The seed makes no sign-in user, so create it with Tally's own command when it is missing.
 users="$("$here/sql" "select count(*) from users where email = 'verify@tally.test'")"
 if [ "$users" = 0 ]; then
-  { password; echo; } \
+  printf '%s\n' "$pw" \
     | npm run --silent owner -- --name Verify --email verify@tally.test \
     || { echo "owner refused (it runs only while Tally has no owner): add verify@tally.test from Members" >&2; exit 1; }
 fi

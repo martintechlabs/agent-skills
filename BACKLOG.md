@@ -47,3 +47,12 @@ default. If an org has a ruleset that is also named `github-lockdown`, the scrip
 by name and tries to `PUT repos/<repo>/rulesets/<org-id>`. **Do:** pass
 `includes_parents=false` or filter on `source_type == "Repository"`. Found while fixing the
 read-back verify step.
+
+## 6. `create-verify-skill`: record a "starting" state during `launch` setup
+
+Found in the rotha_notes live run (2026-12-11). `launch` records its pid only just before
+`exec`, so during its setup steps (sync, migrations, account, build; tens of seconds)
+`doctor` says "not running" and a second `launch` in the same worktree is not refused. The
+two would race on the port and the record. Fix: have `verify-lib.sh` record a "starting"
+state at the top of `launch`, then record again before `exec`; `doctor` reports "launch in
+setup". Low risk today: one agent drives one worktree.
