@@ -23,12 +23,12 @@ if [ -f "$md" ]; then
   ok "SKILL.md exists"
   fm="$(awk 'NR == 1 && /^---$/ {f = 1; next} f && /^---$/ {exit} f' "$md")"
   check "frontmatter name: verify" "printf '%s\n' \"\$fm\" | grep -Eq '^name:[[:space:]]*[\"'\'']?verify[\"'\'']?[[:space:]]*$'"
-  # A plain value, or a block scalar (>-, |) followed by an indented non-blank line.
-  check "frontmatter description" "printf '%s\n' \"\$fm\" | awk '
+  # A block scalar (>-, |) with an indented non-blank line: a plain value with ": " or a
+  # quote may not parse as YAML, and loaders skip a skill whose frontmatter does not parse.
+  check "frontmatter description (a >- block scalar)" "printf '%s\n' \"\$fm\" | awk '
     d && /^[[:space:]]+[^[:space:]]/ {found = 1; exit}
     d {exit}
-    /^description:/ { v = \$0; sub(/^description:[[:space:]]*/, \"\", v)
-      if (v ~ /^[>|][-+]?[[:space:]]*$/) d = 1; else if (v != \"\") {found = 1; exit} }
+    /^description:[[:space:]]*[>|][-+]?[[:space:]]*$/ {d = 1}
     END {exit !found}'"
   order="$(h2s "$md" | awk '
     { for (i = 1; i <= 6; i++) if (!(i in at) && ($0 == want[i] || index($0, want[i] " ") == 1)) at[i] = NR }
@@ -79,8 +79,12 @@ fi
 # Claude Code reads .claude/skills; the real folder is .agents/skills/verify.
 link="$root/.claude/skills/verify"
 if [ -e "$link" ] || [ -L "$link" ]; then
+  # Not -L: .claude/skills may itself be a link to .agents/skills.
   check ".claude/skills/verify resolves to .agents/skills/verify" \
-    "[ -L \"\$link\" ] && [ -d \"\$link\" ] && [ \"\$(cd \"\$link\" && pwd -P)\" = \"\$(cd \"\$skill\" 2>/dev/null && pwd -P)\" ]"
+    "[ -d \"\$link\" ] && [ \"\$(cd \"\$link\" && pwd -P)\" = \"\$(cd \"\$skill\" 2>/dev/null && pwd -P)\" ]"
+  # An absolute link points into this worktree from every other one.
+  [ -L "$link" ] && check ".claude/skills/verify is a relative link" "readlink \"\$link\" | grep -qv '^/'"
+  check ".claude/skills/verify not gitignored" "! git -C \"\$root\" check-ignore -q .claude/skills/verify"
 else
   bad ".claude/skills/verify link exists"
 fi

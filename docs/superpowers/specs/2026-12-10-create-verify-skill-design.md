@@ -279,7 +279,7 @@ data directories, browser profiles, caches, and auth callbacks pinned to a host 
    `references/`.
 5. **Check the structure** with `scripts/check.sh <target-repo-root>` from this skill.
    Fix until it prints no `not ok`.
-6. **Prove it.** With `VERIFY_EVIDENCE_DIR=.progress/verify/create` set for every script
+6. **Prove it.** With `VERIFY_EVIDENCE_DIR` set to the run's `.progress/verify/create-<stamp>` folder (read back from `.progress/verify/current`) for every script
    and that folder made: run `launch` (in the background when it is a server), poll
    `doctor` until it exits 0, drive the smoke journey and capture evidence, run `cleanup`.
    Then confirm the evidence files still exist, the recorded process is gone, and the

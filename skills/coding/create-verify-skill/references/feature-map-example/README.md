@@ -10,12 +10,14 @@ follow the matching feature file.
 ## Baseline preconditions
 
 - Tally runs from `scripts/launch`, which prints and records its port. Every URL below is
-  `http://localhost:$PORT`, with `PORT` read from `scripts/doctor`'s check or the launch log.
+  `http://localhost:$PORT`. Set `PORT` from the repository root with
+  `PORT="$(bash -c '. .agents/skills/verify/scripts/lib.sh; verify_port')"`. Never guess a
+  port: another workspace's app may answer on it.
 - `scripts/doctor` exits 0 before the first drive and again after any failed drive.
 - The seed creates the team `Demo team` and two expenses: `Team lunch` (42.00) and
   `Train tickets` (118.50). `scripts/launch` creates the sign-in user `verify@tally.test`
-  when it is missing, with the password from `$TALLY_VERIFY_PASSWORD` (set in this repo's
-  Orca environment).
+  when it is missing, with the password from `TALLY_VERIFY_PASSWORD` (in the shell or
+  `.env.local`; read it only through `node --env-file-if-exists=.env.local`).
 - The database is this workspace's own `neondb-branch` branch, made by the Orca setup
   step. Never point a drive at another workspace's port or database.
 - Read the database with `scripts/sql "<select ...>"`: read-only, through Tally's own
@@ -29,7 +31,8 @@ follow the matching feature file.
 - Find elements by role and accessible name (`getByRole("button", { name: "Save expense" })`)
   or by `data-testid`. Never by coordinates, child index or generated class name.
 - Wait for the state you assert (a heading, a row, a status message), never a fixed sleep.
-- The CLI runs in its own `tmux` session per drive, named `tally-verify-<feature>`.
+- The CLI runs in its own `tmux` session per drive, named `tally-verify-<feature>`, on this
+  worktree's own tmux server: `verify_tmux` from `scripts/lib.sh`, never bare `tmux`.
 
 ## Proof and skip reporting
 

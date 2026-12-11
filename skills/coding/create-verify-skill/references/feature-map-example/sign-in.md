@@ -25,7 +25,9 @@ Preconditions:
 - The sign-in user `verify@tally.test` exists (doctor checks it).
 
 Run from the repository root, with `PORT` and `VERIFY_EVIDENCE_DIR` set, using the
-repository's own Playwright (`node` resolves `playwright` from `node_modules`):
+repository's own Playwright, as
+`node --env-file-if-exists=.env.local --input-type=module - <<'EOF' … EOF`: `node` resolves
+`playwright` from `node_modules`, and reads the password the way `launch` does.
 
 - **Anonymous redirect.** Visit a protected page. `await page.goto(base + "/expenses")`.
   The URL ends with `/sign-in` and a heading `Sign in to Tally` is visible.
@@ -52,5 +54,5 @@ alert text, and the session count before sign-in, while signed in, and after sig
 - The first request to each page compiles it in dev mode. Allow 60 s for the first load.
 - Sign-in only accepts the host `localhost`; `127.0.0.1` fails with "Invalid origin".
 - A new account cannot be made here: sign-up needs an emailed link. Use `verify@tally.test`.
-- If `TALLY_VERIFY_PASSWORD` is not set, `launch` refuses. Set it in the repo's Orca
-  environment; never type a made-up password into the form.
+- If `TALLY_VERIFY_PASSWORD` is not set, `launch` refuses. A human sets it in `.env.local`
+  or the repo's Orca environment; never type a made-up password into the form.

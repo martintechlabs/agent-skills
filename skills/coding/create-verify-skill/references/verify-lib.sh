@@ -20,6 +20,7 @@
 #                          else the first free port at or above this worktree's base port
 #   verify_stop            stop the recorded pid and its descendants; clear the record
 #   verify_db_name PREFIX  print PREFIX_<worktree folder>, safe as a database name
+#   verify_tmux ARGS...    run tmux on this worktree's own server socket
 
 verify_root() {
   git rev-parse --show-toplevel 2>/dev/null || { echo "verify: not inside a git work tree" >&2; return 1; }
@@ -80,7 +81,8 @@ verify_record() {
   _verify_write "$d" port "$2" && _verify_write "$d" launch.pid "$1"$'\n'"$started"
 }
 
-# shortcut: probes loopback only, so launch binds to loopback; add a host argument when an app must bind elsewhere.
+# shortcut: probes loopback only, so launch binds to loopback; to bind elsewhere, change
+# references/verify-lib.sh in create-verify-skill (check.sh wants an unchanged copy).
 _verify_port_used() {
   (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || (exec 3<>"/dev/tcp/localhost/$1") 2>/dev/null
 }
@@ -116,11 +118,17 @@ verify_stop() {
   if pid="$(verify_running)"; then
     # Collect first: children are re-parented once their parent dies.
     pids="$(_verify_descendants "$pid") $pid"
+    # Pin each pid to its start time, so KILL never reaches a pid the OS reused meanwhile.
+    local started=() i
+    for p in $pids; do started+=("$(verify_started "$p")"); done
     # shellcheck disable=SC2086
     kill -TERM $pids 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      alive=""
-      for p in $pids; do [ -n "$(verify_started "$p")" ] && alive="$alive $p"; done
+      alive=""; i=0
+      for p in $pids; do
+        [ -n "${started[$i]}" ] && [ "$(verify_started "$p")" = "${started[$i]}" ] && alive="$alive $p"
+        i=$((i + 1))
+      done
       [ -z "$alive" ] && break
       sleep 1
     done
@@ -135,4 +143,10 @@ verify_db_name() {
   local root
   root="$(verify_root)" || return 1
   printf '%s_%s' "$1" "$(basename "$root")" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g' | cut -c1-63
+}
+
+# One tmux server per worktree: a fixed session name on the shared default server would let
+# two workspaces type into, or kill, each other's sessions.
+verify_tmux() {
+  tmux -L "verify-$(verify_root | cksum | cut -d ' ' -f 1)" "$@"
 }

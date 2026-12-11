@@ -96,16 +96,30 @@ mkdir -p .progress/verify/x && touch .progress/verify/x/a.png
 serve; verify_record "$SERVER" 4100; verify_stop
 [ -f .progress/verify/x/a.png ] || { echo "evidence removed"; exit 1; }'
 
-listener=""
-command -v python3 >/dev/null && listener=python3
+if ! command -v python3 >/dev/null; then echo "ok   free port skips a held port (skipped: no python3 to hold a port)"; else
 t "free port skips a held port" "$helpers"'
 base="$(verify_port)"
-if [ -z "'"$listener"'" ]; then echo "skipped: no python3 to hold a port" >&2; exit 0; fi
 python3 -m http.server "$base" --bind 127.0.0.1 >/dev/null 2>&1 & holder=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do (exec 3<>"/dev/tcp/127.0.0.1/$base") 2>/dev/null && break; sleep 0.3; done
 next="$(verify_port)"; kill "$holder"
 [ "$next" != "$base" ] || { echo "reused held port $base"; exit 1; }
 [ "$next" -gt "$base" ] || { echo "port $next is below the base $base"; exit 1; }'
+fi
+
+t "stop kills a server that ignores TERM" "$helpers"'
+bash -c "trap \"\" TERM; while :; do sleep 1; done" >/dev/null 2>&1 & stubborn=$!; sleep 0.3
+trap "kill -KILL $stubborn 2>/dev/null || true" EXIT
+verify_record "$stubborn" 4101; verify_stop
+gone "$stubborn" || { echo "pid $stubborn survived verify_stop"; exit 1; }'
+
+t "tmux socket is per worktree" "$helpers"'
+mkdir bin; printf "#!/bin/sh\necho \"\$@\"\n" > bin/tmux; chmod +x bin/tmux; PATH="$PWD/bin:$PATH"
+git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git worktree add -q ../second
+a="$(verify_tmux kill-session -t export)"; b="$(cd ../second && verify_tmux kill-session -t export)"
+case "$a" in "-L verify-"*" kill-session -t export") ;; *) echo "args: $a"; exit 1;; esac
+[ "$a" != "$b" ] || { echo "both worktrees use: $a"; exit 1; }
+[ "$a" = "$(verify_tmux kill-session -t export)" ] || { echo "socket changes between calls"; exit 1; }'
 
 t "VERIFY_PORT wins" "$helpers"'
 [ "$(VERIFY_PORT=4555 verify_port)" = 4555 ]'

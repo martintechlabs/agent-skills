@@ -54,7 +54,7 @@ printing it: `test -n "${NAME:-}"`.
 ## `scripts/sql`: read the database through the repo's client
 
 `psql` is often not installed. A small read-only helper uses the repo's own driver instead,
-behind its own loader, inside a read-only transaction:
+behind its own loader, in a read-only session:
 
 ```bash
 #!/usr/bin/env bash
@@ -64,13 +64,12 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 exec node --require ./scripts/load-env.cjs -e '
 const { Client } = require("pg");
-const client = new Client({ connectionString: process.env.DATABASE_URL });
+// Read-only for the whole session: "commit; delete ..." cannot escape a read-only transaction.
+const client = new Client({ connectionString: process.env.DATABASE_URL, options: "-c default_transaction_read_only=on" });
 (async () => {
   await client.connect();
-  await client.query("begin read only");
   const { rows } = await client.query(process.argv[1]);
   for (const row of rows) console.log(Object.values(row).join("\t"));
-  await client.query("rollback");
   await client.end();
 })().catch((e) => { console.error(e.message); process.exit(1); });' "$1"
 ```
@@ -100,7 +99,7 @@ fi
 # This workspace's own database, made by the Orca setup step. Never provision here.
 grep -q '"status": *"ready"' .neondb/state.json 2>/dev/null \
   || { echo "this workspace has no ready database: run npm run db:provision (a human step)" >&2; exit 1; }
-# The password may be in the shell or in .env.local: read it the way Tally's loader does.
+# The password may be in the shell or in .env.local: Node's env-file option reads both, shell first.
 pw="$(node --env-file-if-exists=.env.local -e 'process.stdout.write(process.env.TALLY_VERIFY_PASSWORD ?? "")')"
 # Tally's owner command takes 12-128 characters: check here, before any setup step. Never echo it.
 [ "${#pw}" -ge 12 ] && [ "${#pw}" -le 128 ] \
@@ -121,6 +120,7 @@ if [ "$users" = 0 ]; then
     || { echo "owner refused (it runs only while Tally has no owner): add verify@tally.test from Members" >&2; exit 1; }
 fi
 npm run build:worker
+echo "launch: Tally on http://localhost:$PORT (pid $$)"
 verify_record "$$" "$PORT"   # exec keeps this pid and its start time for the server
 exec node scripts/next.mjs dev --port "$PORT"
 ```
@@ -143,7 +143,8 @@ Notes:
 ## `scripts/launch` for a CLI or TUI
 
 A CLI has no server to keep alive. `launch` builds it once and exits 0. Each drive then runs
-in its own `tmux` session, named after the feature, which the drive ends itself.
+in its own `tmux` session, named after the feature, on this worktree's own tmux server
+(`verify_tmux`), which the drive ends itself.
 
 ```bash
 #!/usr/bin/env bash
@@ -154,8 +155,9 @@ npm ci
 npm run build:cli
 ```
 
-Its `cleanup` stops the drive sessions the feature files name
-(`tmux kill-session -t tally-verify-export 2>/dev/null || true`), never all of `tmux`.
+Its `cleanup` stops the drive sessions the feature files name, on this worktree's server
+only (`verify_tmux kill-session -t tally-verify-export 2>/dev/null || true`), never all of
+`tmux` and never the default server.
 
 ## `scripts/doctor`
 
@@ -213,7 +215,9 @@ database. If `launch` created verification scaffolding (a file the app needs onl
   not a descendant, so `verify_stop` cannot see it. `launch` never starts such a process.
   Shared infrastructure, such as a compose Postgres, must already be up: `launch` and
   `doctor` refuse with the command that starts it.
-- There is a short race between `verify_port` finding a free port and the server binding it.
-  If the server then fails with "address in use", `cleanup` and launch again.
+- There is a race between `verify_port` finding a free port and the server binding it,
+  as long as `launch`'s setup steps. The server must bind `$PORT` strictly (Vite:
+  `--strictPort`): one that moves to the next free port can land on another worktree's
+  port. If it fails with "address in use", `cleanup` and launch again.
 - The lib needs bash, `git`, `ps`, `pgrep`, `cksum` and `stat`. It handles GNU `stat -c` and
   BSD/macOS `stat -f`.
