@@ -31,7 +31,8 @@ machine at once, driven by Claude Code or Codex. A plain laptop checkout must wo
 Adapted from pstack's `create-verification-skill`
 (github.com/cursor/plugins/tree/main/pstack, MIT, Lauren Tan).
 
-Files in this skill's folder that you will use:
+In the commands below, `SKILL_DIR` is this skill's folder (the one holding this file):
+`SKILL_DIR=<path to create-verify-skill>`. Files in it that you will use:
 
 - `scripts/check.sh`: checks the structure of the skill you write.
 - `references/verify-lib.sh`: process tracking. Copy it unchanged into the new skill.
@@ -69,6 +70,13 @@ Files in this skill's folder that you will use:
   Report its path. Do not overwrite or merge; updating an existing verify skill is not this
   skill's job.
 - Note the branch and `git status`. You write files; you never commit or push.
+- Make the evidence folder and keep `.progress/` out of git, locally:
+
+  ```bash
+  export VERIFY_EVIDENCE_DIR=.progress/verify/create
+  mkdir -p "$VERIFY_EVIDENCE_DIR"
+  git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-path info/exclude)"
+  ```
 
 ### 2. Interview the repo, not the user
 
@@ -79,11 +87,22 @@ answer.
 
 - **Surface:** what does a user touch? Web UI, API, CLI or TUI, desktop app. If several,
   pick the primary one and name the others.
-- **Run:** the repo's own dev or start command, how it takes a port, the environment
-  variables it needs (names only, never values).
-- **Data:** migrations, seed, the seed user and where its password comes from. Where the
-  database lives: a hosted per-workspace branch (for example `neondb-branch`), a local
+- **Run:** the repo's own dev or start command, how it takes a port, and how it loads its
+  environment (a loader script, `node --env-file`, the framework).
+- **Environment:** the variable names the app needs to start and to sign in, from
+  `.env.example` and its config loader. Check each is set without printing a value:
+  `for v in NAME_A NAME_B; do test -n "${!v:-}" || echo "missing: $v"; done`, and list the
+  keys an env file sets with `grep -E '^[A-Za-z_][A-Za-z0-9_]*=.' .env.local | sed 's/=.*//'`.
+  In Orca, secrets set for a repo reach the sessions Orca opens in that repo's workspace. A
+  session started from another workspace does not get them: run this skill from a session
+  opened in the target workspace.
+- **Data:** migrations and seed. Where the database lives: a hosted per-workspace branch (for example `neondb-branch`), a local
   server shared by every worktree, SQLite in a data folder, or none.
+- **Sign-in account:** the user a drive signs in as, and the variable that holds its
+  password. When the seed creates no user, find the repo's own account-creation command and
+  whether it runs without a terminal (flags, or a password piped on stdin). The password
+  always comes from a variable the human names and sets; never invent one. If the repo has
+  no such variable yet, that is a question for the human (step 3).
 - **Drive:** an existing harness first (Playwright or Cypress specs, an `expect` script, a
   curl-able API, a debug port). Otherwise a browser for web and Electron, a `tmux` session
   for a CLI or TUI, plain HTTP for a service.
@@ -95,13 +114,29 @@ answer.
 
 ### 3. Check the base
 
-Start the app the way the repo documents it. If it does not build, start, or reach a
-usable state, **stop**: report the exact error and the smallest change that would fix it.
-Do not change product code to get past it.
+Start the app the way the repo documents it, in the background, recorded so you can stop
+exactly what you started:
+
+```bash
+. "$SKILL_DIR/references/verify-lib.sh"
+PORT="$(verify_port)"
+<the repo's start command, on $PORT> > "$VERIFY_EVIDENCE_DIR/base.log" 2>&1 &
+verify_record $! "$PORT"
+# probe it (curl), read base.log, then:
+verify_stop
+```
+
+If it does not build, start, or reach a usable state, **stop**: report the exact error and
+the smallest change that would fix it. Do not change product code to get past it, and never
+make up a secret, a token or a password to get past a missing one.
 
 If this workspace has no database yet and making one is external or costly (a
 `neondb-branch` provision, a cloud resource), **ask the human first**, naming the exact
 command and target. `neondb-branch` provisioning deletes and rebuilds the workspace branch.
+
+**Stop** means: write nothing under `.agents/skills/verify/`, give step 7's blocked report,
+and end. Blockers that only the human can clear: a missing secret, a sign-in account with no
+password variable, a database that needs provisioning, a product bug.
 
 ### 4. Write the skill
 
@@ -113,7 +148,7 @@ Copy `references/verify-lib.sh` unchanged to `.agents/skills/verify/scripts/lib.
 ### 5. Check the structure
 
 ```bash
-bash <this skill's folder>/scripts/check.sh "$(git rev-parse --show-toplevel)"
+bash "$SKILL_DIR/scripts/check.sh" "$(git rev-parse --show-toplevel)"
 ```
 
 Fix the skill until no line starts with `not ok`. `check.sh` checks structure only. Whether
@@ -122,9 +157,6 @@ the commands work is what step 6 proves.
 ### 6. Prove it
 
 ```bash
-export VERIFY_EVIDENCE_DIR=.progress/verify/create
-mkdir -p "$VERIFY_EVIDENCE_DIR"
-git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-path info/exclude)"
 .agents/skills/verify/scripts/launch     # a server keeps running: start it in the background
 .agents/skills/verify/scripts/doctor     # poll until it exits 0; a first compile can take minutes
 # drive the smoke journey exactly as features/<smoke>.md says, saving evidence
@@ -145,6 +177,12 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
 
 ### 7. Report
 
+**Blocked:** what blocks, the exact human step that clears it, and the interview answers from
+step 2 (surface, run, environment names, data, account, drive, isolation, danger), so the
+next run starts from them. Save the same text to `$VERIFY_EVIDENCE_DIR/blocked.md`.
+
+**Proved:**
+
 - The files you wrote.
 - The proof: each evidence file's path, `doctor`'s result, `cleanup`'s result.
 - What stays unproven: the agent or environment you did not run in (Codex, a laptop
@@ -164,7 +202,7 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
 - Frontmatter: `name: verify`; a `description` that names the app, the surface, and when to
   use it ("prove a change to a page, form or API works in the running app"). Use a `>-`
   block scalar when the text has `: ` or quotes.
-- A short preamble: the surface; the seed user and the variable that holds its password
+- A short preamble: the surface; the sign-in user and the variable that holds its password
   (never the value); whether two workspaces can run side by side; the danger list.
 - These H2s, in this order: `Launch`, `Doctor`, `Drive`, `Evidence`, `Cleanup`, then
   `Helpers` (it lists `scripts/lib.sh` and any other helper, with its invocation).
@@ -176,7 +214,15 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
   journey can start: the seed user exists and a database-backed page answers. A port that
   answers is not enough.
 - Either exits 0 (a CLI or TUI: build once; each drive gets its own `tmux` session) or
-  keeps running as the server, with `exec` so the recorded pid is the server's.
+  keeps running as the server, with `exec` so the recorded pid is the top of the server's
+  process tree. When the repo's dev script chains steps (`db:sync && build && next dev`),
+  run the steps in `launch` and `exec` only the last one.
+- Loads the environment the way the repo does (its loader script, `node --env-file`, the
+  framework). Never `source` a `.env` file in bash: bash expands `$` inside values, and
+  `set -a` exports every secret to the server.
+- When the seed creates no sign-in user, creating that user with the repo's own command is
+  part of the seed: run it only when the user is missing, with the password from the
+  variable the human named. Refuse, naming the variable, when it is not set.
 - Refuses while `verify_running` says the last launch still runs: "run scripts/cleanup first".
 - Port from `verify_port`, never hardcoded. An app that only works on one port sets
   `VERIFY_PORT`, says so in Gotchas, and refuses when another process holds that port.
@@ -185,7 +231,10 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
   - **Never provisions or resets.** It uses what the workspace setup made and refuses with
     the command that makes it when it is missing. No provisioning, no `migrate reset`, no
     drop, nothing that discards data.
-  - Applies only the migrations the database lacks; seeds only when the seed user is missing.
+  - Applies only the migrations the database lacks; seeds only when the sign-in user is missing.
+  - Reads the database through the repo's own client (its driver or ORM, run with `node`
+    behind its env loader), shipped as a read-only helper such as `scripts/sql`. `psql`
+    may not be installed.
   - A local server shared by every worktree: never start it (a compose Postgres must
     already be up; refuse with the command that starts it). Use a database named
     `verify_db_name <app>` on it, created once when missing. `cleanup` never drops it; the
@@ -199,7 +248,7 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
   Otherwise print **one line to stdout** that says why not, and exit non-zero.
 - Checks, as they apply: the recorded process runs (`verify_running`); its port answers; a
   database-backed probe answers (for example a protected page redirects to sign-in rather
-  than erroring); the smoke journey's precondition exists (the seed user).
+  than erroring); the smoke journey's precondition exists (the sign-in user).
 - Safe to poll until it passes.
 
 ### Drive
@@ -208,6 +257,10 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
   repo's own Playwright when it has one, or exact `curl` or `tmux` commands. Say that an
   available browser tool (Playwright MCP, agent-browser) may follow the same path with the
   same handles.
+- A repo's Playwright config may not fit a drive against the dev server: a `channel` such as
+  `chrome` that is not installed, or fixtures that build and serve their own copy. Then
+  import the library directly (`chromium.launch()` from `playwright` or `@playwright/test`),
+  which uses the browser in `~/.cache/ms-playwright`.
 - Stable handles only: ARIA roles and accessible names, `data-*` attributes, route paths,
   prompt strings. Never coordinates, tab order, child indexes or generated class names.
 - Use the real user path. Never test-only endpoints, internal setters, or direct writes to
@@ -218,7 +271,7 @@ git check-ignore -q .progress/ || echo '.progress/' >> "$(git rev-parse --git-pa
 
 - All proof goes in `$VERIFY_EVIDENCE_DIR`. The skill gives the line a run starts with:
   `export VERIFY_EVIDENCE_DIR=.progress/verify/$(date +%Y%m%d-%H%M%S); mkdir -p "$VERIFY_EVIDENCE_DIR"`,
-  plus the `info/exclude` line from step 6 so git ignores `.progress/` locally.
+  plus the `info/exclude` line from step 1 so git ignores `.progress/` locally.
 - File types: png, jpg, jpeg, gif, webp, md, txt, log. Names start with the feature
   (`sign-in-dashboard.png`, `sign-in.md`).
 - The proof standards below, written for this app.

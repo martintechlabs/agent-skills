@@ -12,10 +12,14 @@ follow the matching feature file.
 - Tally runs from `scripts/launch`, which prints and records its port. Every URL below is
   `http://localhost:$PORT`, with `PORT` read from `scripts/doctor`'s check or the launch log.
 - `scripts/doctor` exits 0 before the first drive and again after any failed drive.
-- The seed creates the user `demo@tally.test` (password in `$TALLY_SEED_PASSWORD`), the
-  team `Demo team`, and two expenses: `Team lunch` (42.00) and `Train tickets` (118.50).
-- The database is this workspace's own (`tally_<worktree folder>` on the local Postgres).
-  Never point a drive at another workspace's port or database.
+- The seed creates the team `Demo team` and two expenses: `Team lunch` (42.00) and
+  `Train tickets` (118.50). `scripts/launch` creates the sign-in user `verify@tally.test`
+  when it is missing, with the password from `$TALLY_VERIFY_PASSWORD` (set in this repo's
+  Orca environment).
+- The database is this workspace's own `neondb-branch` branch, made by the Orca setup
+  step. Never point a drive at another workspace's port or database.
+- Read the database with `scripts/sql "<select ...>"`: read-only, through Tally's own
+  client and loader.
 - `VERIFY_EVIDENCE_DIR` is set and the folder exists.
 
 ## Driving conventions
@@ -34,7 +38,7 @@ follow the matching feature file.
 - Check the side effect a journey promises (a stored row, a written file) from a second
   view, and record it in `<feature>.md`.
 - Name evidence files after the feature (`sign-in-dashboard.png`, `export-cli.md`).
-- Never write `$TALLY_SEED_PASSWORD`, a session cookie or a connection string into
+- Never write `$TALLY_VERIFY_PASSWORD`, a session cookie or a connection string into
   evidence. Screenshot the sign-in form before the password is typed.
 - Report an entry point you could not reach with the command tried and the missing
   precondition. Never report it as verified through a different entry point.

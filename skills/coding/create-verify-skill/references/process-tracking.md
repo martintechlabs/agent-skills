@@ -1,12 +1,15 @@
 # Process tracking for launch, doctor and cleanup
 
 A generated verify skill copies [`verify-lib.sh`](./verify-lib.sh) unchanged to
-`.agents/skills/verify/scripts/lib.sh`. Its three scripts source it and stay short. This page
+`.agents/skills/verify/scripts/lib.sh`. Its scripts source it and stay short. This page
 shows how each script uses it, why it works in parallel Orca workspaces, and where it stops.
 
-The examples use the invented Tally app from [`feature-map-example/`](./feature-map-example/).
-Replace every Tally command with the target repo's own: its dev command, its migration and
-seed scripts, its seed user and its routes. Keep the shape.
+The examples use the invented Tally app from [`feature-map-example/`](./feature-map-example/):
+a Next.js app whose per-workspace Postgres is a `neondb-branch` branch, made by the Orca
+setup step, with its URL in `.env.neondb`. Tally's own loader, `scripts/load-env.cjs`, reads
+`.env.local` and `.env.neondb` literally. Replace every Tally command with the target repo's
+own: its loader, its dev command, its migration and seed scripts, its sign-in user and its
+routes. Keep the shape.
 
 ## The record
 
@@ -23,7 +26,7 @@ folder is created mode 700 and refused if it is a symlink.
 `verify_running` prints the pid and returns 0 only while that pid is alive **and** still has
 the recorded start time. After a reboot or a crash, the OS can give the same pid to another
 process. Its start time differs, so `verify_running` returns 1, and `verify_stop` leaves that
-process alone.
+process alone. `verify_running` and `verify_port` only read; they create nothing.
 
 ## The port
 
@@ -39,6 +42,40 @@ process alone.
 If the app only works on one port (an OAuth callback registered for `localhost:3000`), set
 `VERIFY_PORT` to it in `launch`, say so under Gotchas, and say the app is not isolated (see
 the generator's Isolation section). `launch` then refuses when another process holds it.
+
+## The environment
+
+Load it the way the repo does: its loader script, `node --env-file-if-exists=<file>`, or the
+framework's own loading. Never `source` a `.env` file in bash. Bash expands `$` inside
+values, so a password with a `$` changes, and `set -a` exports every secret, API keys
+included, into the server's environment. To check that a variable is set, test it without
+printing it: `test -n "${NAME:-}"`.
+
+## `scripts/sql`: read the database through the repo's client
+
+`psql` is often not installed. A small read-only helper uses the repo's own driver instead,
+behind its own loader, inside a read-only transaction:
+
+```bash
+#!/usr/bin/env bash
+# Read-only SQL against this workspace's database, through Tally's own pg client and loader.
+# Usage: scripts/sql "select count(*) from users"   (prints one row per line, tab-separated)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec node --require ./scripts/load-env.cjs -e '
+const { Client } = require("pg");
+const client = new Client({ connectionString: process.env.DATABASE_URL });
+(async () => {
+  await client.connect();
+  await client.query("begin read only");
+  const { rows } = await client.query(process.argv[1]);
+  for (const row of rows) console.log(Object.values(row).join("\t"));
+  await client.query("rollback");
+  await client.end();
+})().catch((e) => { console.error(e.message); process.exit(1); });' "$1"
+```
+
+Feature files and `doctor` call it for side-effect checks: `scripts/sql "select count(*) from sessions"`.
 
 ## `scripts/launch` for a long-running server
 
@@ -60,43 +97,40 @@ if [ -n "${VERIFY_PORT:-}" ] && (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null
   exit 1
 fi
 
-# Database: this workspace's own. The local Postgres is shared by every worktree, so use a
-# database named after this worktree, keeping the host and credentials the repo configured.
-[ -f .env.local ] || { echo "no .env.local: copy .env.example to .env.local and fill it in" >&2; exit 1; }
-set -a; . ./.env.local; set +a   # Tally's settings; the shell does not read them on its own
-: "${DATABASE_URL:?DATABASE_URL is not set in .env.local}"
-DB="$(verify_db_name tally)"
-export DATABASE_URL="${DATABASE_URL%/*}/$DB"
-psql "${DATABASE_URL%/*}/postgres" -tAc "select 1 from pg_database where datname = '$DB'" | grep -q 1 \
-  || createdb --maintenance-db="${DATABASE_URL%/*}/postgres" "$DB"
+# This workspace's own database, made by the Orca setup step. Never provision here.
+grep -q '"status": *"ready"' .neondb/state.json 2>/dev/null \
+  || { echo "this workspace has no ready database: run npm run db:provision (a human step)" >&2; exit 1; }
+test -n "${TALLY_VERIFY_PASSWORD:-}" \
+  || { echo "TALLY_VERIFY_PASSWORD is not set: set it in this repo's Orca environment" >&2; exit 1; }
 
-pnpm db:migrate        # applies only the migrations this database lacks
-seeded="$(psql "$DATABASE_URL" -tAc "select count(*) from users where email = 'demo@tally.test'")"
-[ "$seeded" = 1 ] || pnpm db:seed
+npm run db:migrate     # applies only the migrations this database lacks
+# The seed makes no sign-in user, so create it with Tally's own command when it is missing.
+users="$("$here/sql" "select count(*) from users where email = 'verify@tally.test'")"
+if [ "$users" = 0 ]; then
+  printf '%s\n' "$TALLY_VERIFY_PASSWORD" | npm run --silent owner -- --name Verify --email verify@tally.test
+fi
 
-# Record this shell's pid: exec makes it the server's pid, with the same start time.
-verify_record "$$" "$PORT"
-exec pnpm exec next dev --port "$PORT"
+# `npm run dev` is `db:sync && build:worker && next dev`: run the steps, exec only the server.
+npm run db:sync
+npm run build:worker
+verify_record "$$" "$PORT"   # exec keeps this pid and its start time for the server
+exec node scripts/next.mjs dev --port "$PORT"
 ```
 
 Notes:
 
-- `exec` matters. Without it, the recorded pid is a shell that exits or waits, and the server
-  is only its child.
-- `${DATABASE_URL%/*}` drops the database name from a URL with no query string. A URL with
-  `?sslmode=...` needs the name replaced before the `?`.
-- `verify_db_name` and the `createdb` step apply only to a shared local server. For a hosted
-  per-workspace database, read what the workspace setup made, and refuse when it is missing:
-
-```bash
-# neondb-branch: the Orca setup step provisions the branch and writes .env.neondb.
-grep -q '"status": *"ready"' .neondb/state.json 2>/dev/null \
-  || { echo "this workspace has no ready database: run pnpm db:provision (a human step)" >&2; exit 1; }
-set -a; . ./.env.neondb; set +a
-```
-
-`launch` never runs a provisioning command, a reset (`prisma migrate reset`), a drop, or
-anything else that discards data.
+- `exec` matters. Without it, the recorded pid is a shell that waits, and the server is only
+  its child. A launcher such as `scripts/next.mjs` that spawns the real server is fine as the
+  top of the tree: `verify_stop` stops every descendant.
+- **A local Postgres shared by every worktree** (not Tally's case): keep the host and
+  credentials the repo configured and use a database named `$(verify_db_name tally)` on it.
+  Create it once when missing with the repo's own client, pass the rewritten URL in the
+  environment of each command (`DATABASE_URL="$url" npm run db:migrate`), and never start
+  the server itself: a compose Postgres must already be up, or `launch` refuses with the
+  command that starts it. `cleanup` never drops that database; the skill shows the one
+  command that does.
+- `launch` never runs a provisioning command, a reset (`prisma migrate reset`), a drop, or
+  anything else that discards data.
 
 ## `scripts/launch` for a CLI or TUI
 
@@ -108,8 +142,8 @@ in its own `tmux` session, named after the feature, which the drive ends itself.
 # Builds the tally CLI once. Each drive runs it in its own tmux session.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-pnpm install --frozen-lockfile
-pnpm build:cli
+npm ci
+npm run build:cli
 ```
 
 Its `cleanup` stops the drive sessions the feature files name
@@ -117,8 +151,7 @@ Its `cleanup` stops the drive sessions the feature files name
 
 ## `scripts/doctor`
 
-Read-only and quick. `verify_running` and `verify_port` only read the record; they create
-nothing.
+Read-only and quick.
 
 ```bash
 #!/usr/bin/env bash
@@ -142,11 +175,9 @@ case "$redirect" in
   *) echo "GET $base/expenses answered '$redirect', expected a 307 to /sign-in: the database may be down"; exit 1 ;;
 esac
 
-# The smoke journey signs in as the seed user.
-set -a; . ./.env.local; set +a
-DATABASE_URL="${DATABASE_URL%/*}/$(verify_db_name tally)"
-users="$(psql "$DATABASE_URL" -tAc "select count(*) from users where email = 'demo@tally.test'" 2>/dev/null || true)"
-[ "$users" = 1 ] || { echo "seed user demo@tally.test is missing: run scripts/cleanup, then scripts/launch"; exit 1; }
+# The smoke journey signs in as the verify user.
+users="$("$here/sql" "select count(*) from users where email = 'verify@tally.test'" 2>/dev/null || true)"
+[ "$users" = 1 ] || { echo "sign-in user verify@tally.test is missing: run scripts/cleanup, then scripts/launch"; exit 1; }
 exit 0
 ```
 

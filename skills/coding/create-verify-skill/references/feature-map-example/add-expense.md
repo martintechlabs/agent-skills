@@ -20,7 +20,7 @@ there after a reload.
 
 Preconditions:
 
-- Signed in as `demo@tally.test`, the way `sign-in.md` does it.
+- Signed in as `verify@tally.test`, the way `sign-in.md` does it.
 - No expense is titled `Verify coffee`.
 
 - **Open the form.** Choose **New expense**.
@@ -35,7 +35,7 @@ Preconditions:
   **Save expense**. A status reads `Expense saved` and a row `Verify coffee` with
   `4.50` is in the `Expenses` table. Screenshot `add-expense-saved.png`.
 - **Persistence.** Reload the page. The `Verify coffee` row is still there. Read it back
-  from a second view: `psql "$DATABASE_URL" -tAc "select amount from expenses where title = 'Verify coffee'"`
+  from a second view: `.agents/skills/verify/scripts/sql "select amount from expenses where title = 'Verify coffee'"`
   prints `4.50`.
 - **Restore.** Open the row's menu and choose **Delete**, then confirm. The row is gone.
 
