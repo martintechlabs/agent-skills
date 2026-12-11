@@ -151,7 +151,7 @@ timeout; if the call ends early, source the lib and run `verify_stop`:
 PORT="$(verify_port)"
 <the repo's start command, on $PORT, with the values launch derives> > "$VERIFY_EVIDENCE_DIR/base.log" 2>&1 &
 verify_record $! "$PORT"   # "cannot read the start time": it already exited; read base.log
-for i in $(seq 120); do curl -s -m 5 -o /dev/null "http://localhost:$PORT/" && break; verify_running >/dev/null || break; sleep 2; done
+for i in $(seq 80); do curl -s -m 5 -o /dev/null "http://localhost:$PORT/" && break; verify_running >/dev/null || break; sleep 2; done
 # probe it (curl, or the CLI's own command), read base.log, then:
 verify_stop
 ```

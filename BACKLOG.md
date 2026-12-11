@@ -50,9 +50,18 @@ read-back verify step.
 
 ## 6. `create-verify-skill`: record a "starting" state during `launch` setup
 
-Found in the rotha_notes live run (2026-12-11). `launch` records its pid only just before
+Found in a live run against a private Next.js + Neon app (2026-12-11). `launch` records its pid only just before
 `exec`, so during its setup steps (sync, migrations, account, build; tens of seconds)
 `doctor` says "not running" and a second `launch` in the same worktree is not refused. The
 two would race on the port and the record. Fix: have `verify-lib.sh` record a "starting"
 state at the top of `launch`, then record again before `exec`; `doctor` reports "launch in
 setup". Low risk today: one agent drives one worktree.
+
+## 7. `create-verify-skill`: two lib edge cases declined in final review
+
+- `verify_db_name` maps worktree names that differ only by case or punctuation
+  (`Feature.Login-2`, `feature_login_2`) to the same database name, and two 70-character
+  names that differ only at the end collide after the 63 cut. **Do:** append a short
+  `cksum` of the worktree path when this bites. Unlikely with Orca's generated names.
+- When the recorded top pid has died but a descendant still holds the port, `cleanup` is
+  silent. **Do:** after `verify_stop`, warn (read-only) when the recorded port still answers.
