@@ -28,13 +28,20 @@ verify_root() {
 _verify_uid()  { stat -c %u "$1" 2>/dev/null || stat -f %u "$1"; }
 _verify_mode() { stat -c %a "$1" 2>/dev/null || stat -f %OLp "$1"; }
 
-verify_state_dir() {
+# The state folder's path, without creating it, so doctor's reads stay read-only.
+_verify_state_path() {
   local root d
   root="$(verify_root)" || return 1
   # Inside a linked worktree this is .git/worktrees/<name>/verify-state: one per workspace.
   d="$(cd "$root" && git rev-parse --git-path verify-state)" || return 1
   case "$d" in /*) ;; *) d="$root/$d" ;; esac
   if [ -L "$d" ]; then echo "verify: refusing: $d is a symlink" >&2; return 1; fi
+  printf '%s\n' "$d"
+}
+
+verify_state_dir() {
+  local d
+  d="$(_verify_state_path)" || return 1
   if [ ! -d "$d" ]; then (umask 077 && mkdir -p "$d") || { echo "verify: cannot create $d" >&2; return 1; }; fi
   if [ "$(_verify_uid "$d")" != "$(id -u)" ]; then echo "verify: refusing: $d is not owned by $(id -un)" >&2; return 1; fi
   chmod 700 "$d" && [ "$(_verify_mode "$d")" = 700 ] || { echo "verify: refusing: $d is not mode 700" >&2; return 1; }
@@ -50,7 +57,7 @@ verify_started() {
 
 verify_running() {
   local d pid="" started=""
-  d="$(verify_state_dir)" || return 1
+  d="$(_verify_state_path)" || return 1
   [ -f "$d/launch.pid" ] || return 1
   { IFS= read -r pid; IFS= read -r started; } <"$d/launch.pid" || true
   case "$pid" in "" | *[!0-9]*) return 1 ;; esac
@@ -80,7 +87,7 @@ _verify_port_used() {
 verify_port() {
   local d root base p
   if verify_running >/dev/null 2>&1; then
-    d="$(verify_state_dir)" && cat "$d/port" && return 0
+    d="$(_verify_state_path)" && cat "$d/port" && return 0
   fi
   if [ -n "${VERIFY_PORT:-}" ]; then printf '%s\n' "$VERIFY_PORT"; return 0; fi
   root="$(verify_root)" || return 1
@@ -103,7 +110,8 @@ _verify_descendants() {
 
 verify_stop() {
   local d pid pids p alive=""
-  d="$(verify_state_dir)" || return 1
+  d="$(_verify_state_path)" || return 1
+  [ -d "$d" ] || return 0
   if pid="$(verify_running)"; then
     # Collect first: children are re-parented once their parent dies.
     pids="$(_verify_descendants "$pid") $pid"

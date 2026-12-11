@@ -57,6 +57,11 @@ git worktree add -q ../second
 a="$(verify_state_dir)"; b="$(cd ../second && verify_state_dir)"
 [ "$a" != "$b" ] || { echo "both worktrees use $a"; exit 1; }'
 
+t "reads create nothing (doctor is read-only)" "$helpers"'
+if verify_running >/dev/null; then echo "running with no record"; exit 1; fi
+verify_port >/dev/null
+[ ! -e .git/verify-state ] || { echo "a read created .git/verify-state"; exit 1; }'
+
 t "record then running" "$helpers"'
 serve; verify_record "$SERVER" 4100
 [ "$(verify_running)" = "$SERVER" ] || { echo "running did not report $SERVER"; exit 1; }
